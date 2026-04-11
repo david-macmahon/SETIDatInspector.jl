@@ -1,6 +1,11 @@
-using Tachikoma, Match, Tables
+using Tachikoma, Match#, Tables
 using DelimitedFiles, StructArrays
-#using SeticoreCapnp
+using HDF5, H5Zbitshuffle, Blio, Dates
+using DimensionalData
+using CairoMakie
+using CairoMakie.Cairo: CairoImageSurface, CairoSurfaceImage
+using CairoMakie.Colors
+using Tachikoma: Fixed, Rect, bottom
 @tachikoma_app
 
 #---
@@ -39,7 +44,24 @@ end
 
     datname::String = ""
     fbh5name::String = ""
+    fbh5::Union{Nothing,HDF5.File,IO} = nothing
+    fbh::Union{Nothing,Filterbank.Header} = nothing
 
+    # Spectrogram around hit
+    loadedhitidx = 0 # 0 means no spectrogram
+    spectrogram::AbstractMatrix{Float32} = Float32[;;]
+
+    # Plotting related things
+
+    # CairoMakie objects
+    fig::Figure = Figure(sz=(0,0))
+    surf::CairoSurfaceImage{RGB24} = CairoImageSurface(RGB24[;;])
+    screen::CairoMakie.Screen = CairoMakie.Screen()
+
+    # Tachikoma object
+    img::PixelImage = PixelImage(0,0)
+
+    # More widgets
     filelist::SelectableList = SelectableList(lsdir(cwd))
     hitstable::DataTable = DataTable(DataColumn[])
     hitdropdown::DropDown = DropDown(String[])
@@ -52,6 +74,10 @@ should_quit(m::TUIApp) = m.quit
 
 #---
 # Utility/helper functions
+
+mjd2datetime(mjd) = julian2datetime(mjd + 2_400_000.5)
+
+colorrgb(rgb24) = ColorRGB(((rgb24.color .>> (16, 8, 0)) .% UInt8)...)
 
 focused(m) = (m.filelist, m.hitstable)[m.focused]
 focus_next!(m) = m.focused = m.focused >= 2 ? 1 : m.focused + 1
@@ -125,7 +151,7 @@ function update_hitstable!(m)
         DataColumn("Fine", m.hits.Index)
     ]
     hitstable.selected = 1
-    hitstable  
+    hitstable
 end
 
 function make_hitstable!(m)
@@ -133,7 +159,7 @@ function make_hitstable!(m)
         DataColumn("Idx", m.hits.idx),
         DataColumn("Freq (MHz)", m.hits.freq_start),
         DataColumn("DR (Hz/s)", m.hits.Drift_Rate),
-        DataColumn("SNR", m.hits.Drift_Rate),
+        DataColumn("SNR", m.hits.SNR),
         DataColumn("Coarse", m.hits.Coarse_Channel_Number),
         DataColumn("Fine", m.hits.Index)
     ]; selected=1)
@@ -147,14 +173,14 @@ function chdir!(m::TUIApp, idx = m.filelist.selected)
         newdir = chop(newdir)
     end
     if isdir(newdir)
-            update_filelist!(m, newdir, m.tick)
         try
+            update_filelist!(m, newdir, m.tick)
             if m.cwd != "/" && idx == 1
-                m.filelist.selected = findfirst(i->i.content == olddir*"/", m.filelist.items)
+                m.filelist.selected = something(findfirst(i->i.content == olddir*"/", m.filelist.items), 1)
             end
             m.cwd = newdir
         catch e
-            #push_line!(m.log, string(e))
+            push_line!(m.log, string(e))
         end
     end
 end
@@ -165,10 +191,25 @@ function activate!(m::TUIApp)
     path = normpath(m.cwd, entry)
     if isdir(path)
         chdir!(m)
-    elseif endswith(path, ".dat") && isfile(path) 
+    elseif endswith(path, ".dat") && isfile(path)
         m.datname, m.fbh5name, m.hits = loaddat(path)
-        #m.hitdropdown = DropDown("Hit " .* string.(m.hits.Top_Hit_Number))
         make_hitstable!(m)
+        # Close any open FBH5 file and forget any Filterbank.Header
+        m.fbh5 !== nothing && close(m.fbh5)
+        m.fbh = nothing
+        # Construct absolute path to FBH5 file, open, and read header
+        absfbh5 = joinpath(dirname(m.datname), basename(m.fbh5name))
+        if isfile(absfbh5)
+            if endswith(m.fbh5name, ".fil")
+                m.fbh5 = open(absfbh5)
+                m.fbh = read(Filterbank.Header, m.fbh5)
+            elseif HDF5.ishdf5(absfbh5)
+                m.fbh5 = h5open(absfbh5)
+                m.fbh = Filterbank.Header(m.fbh5)
+            end
+            # Load hit
+            loadhit!(m)
+        end
     end
 end
 
@@ -186,19 +227,80 @@ function loaddat(datname)
 end
 
 function update!(m::TUIApp, evt::KeyEvent)
-    push_line!(m.log, string(evt))
-    push_line!(m.log, string(m.focused))
-    push_line!(m.log, string(m.filelist.focused) * " " * string(m.hitdropdown.focused))
+    #push_line!(m.log, string(evt))
+    #push_line!(m.log, string(m.focused))
+    #push_line!(m.log, string(m.filelist.focused) * " " * string(m.hitdropdown.focused))
 
     @match (evt.key, evt.char, m.focused) begin
         (:escape, _, _) || (:char, 'q', _)    => (m.quit = true)
         (:tab, _, _)                          => focus_next!(m)
         (:backtab, _, _)                      => focus_prev!(m)
         (:enter, _, 1)                        => activate!(m)
+        (:enter, _, 2)                        => loadhit!(m)
         (:backspace, _, _) || (:delete, _, _) => (m.cwd!="/" && chdir!(m, 1))
         #_ => handle_key!(m.focusring, evt)
         _ => handle_key!(focused(m), evt)
     end
+end
+
+function loadhit!(m::TUIApp)
+    # If neither file nor header there's nothing to load
+    m.fbh5 === nothing && return
+    m.fbh === nothing && return
+
+    hitidx = m.hitstable.columns[1].values[m.hitstable.selected]
+    # Convenience variables for hits, FB header, and FB header fields
+    hits = m.hits
+    fbh = m.fbh
+    foff = fbh[:foff]
+    tsamp = fbh[:tsamp]
+    nsamps = fbh[:nsamps]
+    dfdt = fbh[:foff] / fbh[:tsamp] # (MHz/channel)/(s/sample)
+    freqs = Filterbank.chanfreqs(fbh)
+    times = range(0.0, step=tsamp, length=nsamps)
+
+    # Get mid channel of hit from frequency information
+    midfreq = hits.Uncorrected_Frequency[hitidx] # "middle" frequency
+    # midfreq from dat file is rounded to nearest Hz so search for first fine
+    # channel within half a fine channel of midfreq.
+    midchan = findfirst(isapprox(midfreq; atol=abs(foff/2)), freqs)
+    # If midchan not found, give up
+    midchan === nothing && return
+    # Compute drift channels
+    driftrate = hits.Drift_Rate[hitidx]/1e6 # (MHz/s)
+    driftrate_normalized = driftrate / dfdt # (channels/sample)
+    # ndriftchans is absolute value of drift channels (always positive)
+    # bliss uses nsamps rather than nsamps-1
+    ndriftchans = abs(driftrate_normalized * (nsamps#=-1=#))
+    # Use 10% of ndriftchans for npadding, but at least 50 channels
+    npadding = max(50, 0.1*ndriftchans)
+    paddedchans = round(Int, ndriftchans + npadding)
+    paddedchans = max(paddedchans, hits.Full_number_of_hits[hitidx]+50)
+    lochan = midchan - paddedchans÷2
+    hichan = midchan + paddedchans÷2
+    paddedfreqs = (freqs[lochan:hichan] .- hits.freq_start[hitidx]) .* 1e6
+    #push_line!(m.log, "lochan:hichan = $(lochan:hichan)")
+    #push_line!(m.log, "paddedfreqs = $paddedfreqs")
+
+    # TODO memoize spectrogram arrays
+    buf = Matrix{Float32}(undef, length(lochan:hichan), nsamps)
+    loaddata!(buf, m.fbh5, fbh, lochan:hichan)
+    m.spectrogram = DimArray(buf, (Dim{:FreqOffset}(paddedfreqs), Dim{:Time}(times)))
+
+    # Nuke surface to force redraw
+    m.surf = CairoImageSurface(RGB24[;;])
+
+    # Remember which hit we have loaded
+    m.loadedhitidx = hitidx
+end
+
+function loaddata!(buf, h5::HDF5.File, ::Filterbank.Header, chans, times=:; pols=1)
+    copyto!(buf, h5["data"][chans, pols, times])
+end
+
+function loaddata!(buf, io::IOStream, fbh::Filterbank.Header, chans, times=:; pols=1)
+    fbd = mmap(io, fbh)
+    copyto!(buf, @view fbd[chans, pols, times])
 end
 
 function view(m::TUIApp, f::Frame)
@@ -208,6 +310,7 @@ function view(m::TUIApp, f::Frame)
     # Render border block
     inner = render(Block(title="TUIApp"), f.area, buf)
 
+    # Determine how many lines m.cwd takes
     cwd_para = Paragraph(m.cwd)
     cwd_lines = paragraph_line_count(cwd_para, inner.width)
 
@@ -216,43 +319,98 @@ function view(m::TUIApp, f::Frame)
     rows = split_layout(Layout(Vertical, [Fixed(cwd_lines), Fill()]), inner)
     # Second row has two columns
     cols = split_layout(Layout(Horizontal, [Fill(), Fill()]), rows[2])
-    # Second column of second row has two panes: hitpane and logpane
-    hitpane, logpane = split_layout(Layout(Vertical, [Fill(), Fill()]), cols[2])
+    # Second column of second row has two (3) panes: plotpane and hitpane (and logpane)
+    plotpane, hitpane = split_layout(Layout(Vertical, [Min(10), Fill()]), cols[2])
+    #logpane, plotpane, hitpane = split_layout(Layout(Vertical, [Max(6), Min(10), Fill()]), cols[2])
 
     # Current directory (row 1)
     render(cwd_para, rows[1], buf)
 
-    # Directory listing SelectableList (col 1)
+    # Row 2, Column 1
+
+    # Directory listing SelectableList
     #m.filelist.block.border_style = tstyle(m.focused==1 ? :border_focus : :border)
     inner = render(Block(;
         title="Contents",
-        border_style = tstyle(m.focused == 1 ? :border_focus : :border) 
+        border_style = tstyle(m.focused == 1 ? :border_focus : :border)
     ), cols[1], buf)
     render(m.filelist, inner, buf)
 
-    # DataTable (col 2)
-    inner = render(Block(title=basename(m.datname)), hitpane, buf)
-    #=
-    c = Container([m.hitdropdown, make_hittable(m)],
-            Layout(Vertical, [Fixed(1), Fill()]),
-            Block(title=basename(m.datname))
-    )
-    =#
+    # Row 2, Column 2
+
+    # Log pane (for debugging)
+    #render(m.log, logpane, buf)
+
+    # Plot pane
+    inner = render(Block(title="Hit spectrogram"), plotpane, buf)
+
+    if inner.width >= 2 && inner.height >= 2 && length(m.spectrogram) > 0
+        # Determine pixel size of inner area
+        sz = Tachikoma._pixelimage_pixel_dims(inner.width, inner.height)
+        if sz != size(m.surf.data)
+            # TODO memoize all size related objects stored in model here
+
+            # Collect hit metadata
+            hitidx = m.loadedhitidx
+            dr = m.hits.Drift_Rate[hitidx]
+            snr =  m.hits.SNR[hitidx]
+            fstart = m.hits.freq_start[hitidx]
+            src = m.fbh[:source_name]
+            tstart = mjd2datetime(m.fbh[:tstart])
+
+            # Make figure and axis
+            m.fig = Figure(; size=sz)
+            ax = Axis(m.fig[1,1]; yreversed=true,
+                title="$src \u2502 $tstart \u2502 Hit $hitidx", titlefont=:regular,
+                subtitle="DR $dr \u2502 SNR $snr \u2502 Freq $fstart",
+                xlabel = "Frequency Offset (Hz)",
+                ylabel = "Time (s)"
+            )
+
+            # Plot data
+            heatmap!(ax, m.spectrogram)
+
+            # Plot freq_start to freq_end line
+            if m.loadedhitidx in axes(m.hits, 1)
+                sfreq = m.hits.freq_start[m.loadedhitidx]
+                efreq = m.hits.freq_end[m.loadedhitidx]
+                stime = 0.0
+                etime = m.fbh[:tsamp] * (m.fbh[:nsamps]-0)
+                lines!(ax, [0.0, (efreq-sfreq)*1e6], [stime, etime]; color=:red)
+            end
+
+            # Create surface/screen and draw plot onto screen
+            m.surf = CairoImageSurface(Matrix{RGB24}(undef, sz))
+            conf = Makie.merge_screen_config(CairoMakie.ScreenConfig, Dict(:px_per_unit => 1))
+            m.screen = CairoMakie.Screen(m.fig.scene, conf, m.surf)
+            CairoMakie.cairo_draw(m.screen, m.fig.scene)
+
+            # Create PixelImage and copy surface data to it
+            m.img = PixelImage(inner.width, inner.height)
+            map!(colorrgb, m.img.pixels, PermutedDimsArray(m.surf.data, (2,1)))
+        end
+
+        render(m.img, inner, f; tick=m.tick)
+    end
+
+    # Hit pane
     inner = render(Block(;
         title=basename(m.datname),
-        border_style = tstyle(m.focused == 2 ? :border_focus : :border) 
+        border_style = tstyle(m.focused == 2 ? :border_focus : :border)
     ), hitpane, buf)
     isempty(m.hitstable.columns) || render(m.hitstable, inner, buf)
-    render(m.log, logpane, buf)
 
     # Status bar pinned to the bottom edge of the terminal
     render(StatusBar(
-        left=[Span(" tick=$(m.tick)")],
+        left=[Span(" tick=$(m.tick) m.filelist.sleceted=$(m.filelist.selected)")],
         right=[Span("Esc to quit ")]
     ), Rect(f.area.x+2, bottom(f.area), f.area.width-4, 1), buf)
-end 
+end
 
 #---
 
-tuiapp = TUIApp()
+# To restart app when in REPL
+app!(m::TUIApp) = (m.quit=false; app(m))
+
+tuiapp = TUIApp(; cwd=pwd())
 app(tuiapp)
