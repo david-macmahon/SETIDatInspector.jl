@@ -215,13 +215,31 @@ end
 
 function loaddat(datname)
     open(datname) do io
-        readline(io)
-        fbh5name = last(split(readline(io); limit=4))
+        readline(io) # separator
+        fnameline = readline(io)
+        readline(io) # separator
+        readline(io) # src
+        readline(io) # mjd/ra/dec
+        paramsline = readline(io) # params
         dat = readdlm(io; comments=true)
+
+        fbh5name = last(split(fnameline; limit=4))
+        obslength = something(tryparse(Float64, last(split(paramsline))), 1.0)
+
         nts = DatNamedTuple.(eachrow([axes(dat,1) dat]))
         hits = StructArray(nts)
+        # Convert indices to 1-based
         hits.Index .+= 1
         hits.Coarse_Channel_Number .+= 1
+
+        # Seticore saves same frequency for freq_start and freq_end so if
+        # all hits have the same value for freq_start and freq_end, we
+        # recompute the freq_end values based on freq_start, Drift_Rate, and
+        # observation length.
+        if all(Iterators.map(==, hits.freq_start, hits.freq_end))
+            hits.freq_end .= hits.freq_start .+ hits.Drift_Rate/1e6 * obslength
+        end
+
         (; datname, fbh5name, hits)
     end
 end
