@@ -277,13 +277,20 @@ function loadhit!(m::TUIApp)
     freqs = Filterbank.chanfreqs(fbh)
     times = range(0.0, step=tsamp, length=nsamps)
 
-    # Get mid channel of hit from frequency information
-    midfreq = hits.Uncorrected_Frequency[hitidx] # "middle" frequency
+    # Get mid channel of hit from frequency information.
+    #
+    # bliss puts the "middle" frequency in Uncorrected_Frequency, but seticore
+    # puts the same frequency (freq_start) in all frequency fields so we have
+    # compute our own middle frequency from freq_start and freq_end.  For
+    # seticore .dat files, we have re-computed freq_end when loading the file.
+    midfreq = (hits.freq_start[hitidx] + hits.freq_end[hitidx]) / 2 # "middle" frequency
+
     # midfreq from dat file is rounded to nearest Hz so search for first fine
     # channel within half a fine channel of midfreq.
     midchan = findfirst(isapprox(midfreq; atol=abs(foff/2)), freqs)
     # If midchan not found, give up
     midchan === nothing && return
+
     # Compute drift channels
     driftrate = hits.Drift_Rate[hitidx]/1e6 # (MHz/s)
     driftrate_normalized = driftrate / dfdt # (channels/sample)
