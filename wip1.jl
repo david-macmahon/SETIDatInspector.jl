@@ -38,6 +38,7 @@ end
 @kwdef mutable struct TUIApp <: Model
     quit::Bool = false
     tick::Int = 0
+    showlog::Bool = false
 
     cwd::String = ENV["HOME"]
     hits::StructArray{DatNamedTuple} = emptyhits()
@@ -209,6 +210,8 @@ function activate!(m::TUIApp)
             end
             # Load hit
             loadhit!(m)
+        else
+            push_line!(m.log, "fbh5 file not found: $(Base.ctruncate(basename(absfbh5), 60))")
         end
     end
 end
@@ -251,6 +254,7 @@ function update!(m::TUIApp, evt::KeyEvent)
 
     @match (evt.key, evt.char, m.focused) begin
         (:escape, _, _) || (:char, 'q', _)    => (m.quit = true)
+        (:char, 'l', _) || (:char, 'L', _)    => (m.showlog = !m.showlog)
         (:tab, _, _)                          => focus_next!(m)
         (:backtab, _, _)                      => focus_prev!(m)
         (:enter, _, 1)                        => activate!(m)
@@ -267,6 +271,7 @@ function loadhit!(m::TUIApp)
     m.fbh === nothing && return
 
     hitidx = m.hitstable.columns[1].values[m.hitstable.selected]
+
     # Convenience variables for hits, FB header, and FB header fields
     hits = m.hits
     fbh = m.fbh
@@ -289,7 +294,10 @@ function loadhit!(m::TUIApp)
     # channel within half a fine channel of midfreq.
     midchan = findfirst(isapprox(midfreq; atol=abs(foff/2)), freqs)
     # If midchan not found, give up
-    midchan === nothing && return
+    if midchan === nothing
+        push_line!(m.log, "midchan for freq $midfreq not found")
+        return
+    end
 
     # Compute drift channels
     driftrate = hits.Drift_Rate[hitidx]/1e6 # (MHz/s)
@@ -344,27 +352,34 @@ function view(m::TUIApp, f::Frame)
     rows = split_layout(Layout(Vertical, [Fixed(cwd_lines), Fill()]), inner)
     # Second row has two columns
     cols = split_layout(Layout(Horizontal, [Fill(), Fill()]), rows[2])
-    # Second column of second row has two (3) panes: plotpane and hitpane (and logpane)
+
+    # dirpane is full second column or shares with log pane
+    logpane = nothing
+    dirpane = cols[1]
+    if m.showlog
+        logpane, dirpane = split_layout(Layout(Vertical, [Max(6), Fill()]), cols[1])
+    end
+
+    # Second column of second row has two panes: plotpane and hitpane
     plotpane, hitpane = split_layout(Layout(Vertical, [Min(10), Fill()]), cols[2])
-    #logpane, plotpane, hitpane = split_layout(Layout(Vertical, [Max(6), Min(10), Fill()]), cols[2])
 
     # Current directory (row 1)
     render(cwd_para, rows[1], buf)
 
     # Row 2, Column 1
 
+    # Log pane (for debugging)
+    m.showlog && render(m.log, logpane, buf)
+
     # Directory listing SelectableList
     #m.filelist.block.border_style = tstyle(m.focused==1 ? :border_focus : :border)
     inner = render(Block(;
         title="Contents",
         border_style = tstyle(m.focused == 1 ? :border_focus : :border)
-    ), cols[1], buf)
+    ), dirpane, buf)
     render(m.filelist, inner, buf)
 
     # Row 2, Column 2
-
-    # Log pane (for debugging)
-    #render(m.log, logpane, buf)
 
     # Plot pane
     inner = render(Block(title="Hit spectrogram"), plotpane, buf)
