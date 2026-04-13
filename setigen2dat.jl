@@ -52,11 +52,11 @@ function setigen2dat(fbh5name, datname)
             println(io, "# -------------------------- o --------------------------")
 
             # Source line
-            print(io, "Source: ")
+            print(io, "# Source: ")
             println(io, src)
 
             # MJD/RA/Dec line
-            print(io, "MJD: ")
+            print(io, "# MJD: ")
             @printf io "%.6f\t" mjd
             print(io, "RA: ")
             @printf io "%.6f\t" ra
@@ -65,7 +65,7 @@ function setigen2dat(fbh5name, datname)
             println(io)
 
             # DELTAF/DELTAT/MAX_DR/OBSLENGTH line
-            print(io, "DELTAT: ")
+            print(io, "# DELTAT: ")
             @printf io "%.6f\t" tsamp
             print(io, "DELTAF(Hz): ")
             @printf io "%.6f\t" (foff*1e6)
