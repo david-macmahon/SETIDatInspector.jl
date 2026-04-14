@@ -3,6 +3,8 @@
 # Read metadata from an FBH5+setigen HDF5 file and output a .dat file that
 # reflects the injected signal metadata (as if they were detected hits).
 
+module Setigen2Dat
+
 using Blio, HDF5, Printf
 
 function setigen2dat(fbh5name, datname)
@@ -116,3 +118,13 @@ function setigen2dat(fbh5name)
         @info "$fbh5name is not a file"
     end
 end
+
+function (@main)(args)
+    if isempty(args)
+        println("usage: setigen2dat SETIGEN.H5 [...]")
+    else
+        foreach(setigen2dat, args)
+    end
+end
+
+end # module Setigen2Dat
