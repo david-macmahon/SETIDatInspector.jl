@@ -56,24 +56,15 @@ function setigen2dat(fbh5name, datname)
             println(io, src)
 
             # MJD/RA/Dec line
-            print(io, "# MJD: ")
-            @printf io "%.6f\t" mjd
-            print(io, "RA: ")
-            @printf io "%.6f\t" ra
-            print(io, "DEC: ")
-            @printf io "%.6f" dec
-            println(io)
+            print(io, "# MJD: ", mjd, "\t")
+            print(io, "RA: ", ra, "\t")
+            println(io, "DEC: ", dec)
 
             # DELTAF/DELTAT/MAX_DR/OBSLENGTH line
-            print(io, "# DELTAT: ")
-            @printf io "%.6f\t" tsamp
-            print(io, "DELTAF(Hz): ")
-            @printf io "%.6f\t" (foff*1e6)
-            print(io, "max_drift_rate: ")
-            @printf io "%.6f\t" maxdr
-            print(io, "obs_length: ")
-            @printf io "%.6f" obs_length
-            println(io)
+            print(io, "# DELTAT: ", tsamp, "\t")
+            print(io, "DELTAF(Hz): ", foff*1e6, "\t")
+            print(io, "max_drift_rate: ", maxdr, "\t")
+            println(io, "obs_length: ", obs_length, "\t")
 
             # Header lines
             println(io, "# --------------------------")
@@ -116,8 +107,12 @@ function setigen2dat(fbh5name, datname)
 end
 
 function setigen2dat(fbh5name)
-    dir = dirname(fbh5name)
-    stem = replace(basename(fbh5name), r"\.(h5|hdf|hdf5|fbh5)$"=>"")
-    datname = joinpath(dir, stem * ".dat")
-    setigen2dat(fbh5name, datname)
+    if isfile(fbh5name)
+        dir = dirname(fbh5name)
+        stem = replace(basename(fbh5name), r"\.(h5|hdf|hdf5|fbh5)$"=>"")
+        datname = joinpath(dir, stem * ".dat")
+        setigen2dat(fbh5name, datname)
+    else
+        @info "$fbh5name is not a file"
+    end
 end
