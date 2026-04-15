@@ -1,8 +1,11 @@
 # SETIDatInspector.jl
 
-Julia apps for inspecting `.dat` files as produced by `turboSETI`, `seticore`,
-and bliss and for extracting `setigen` injected signal information to a `.dat`
-file.
+Julia apps for working with `.dat` files.
+
+- `datinspector` for inspecting `.dat` files produced by `turboSETI`, `seticore`,
+  and `bliss`.
+- `setgen2dat` for extracting `setigen` injected signal information to a `.dat`
+  file.
 
 ## Installation
 
