@@ -252,7 +252,6 @@ end
 function update!(m::DatInspectorModel, evt::KeyEvent)
     #push_line!(m.log, string(evt))
     #push_line!(m.log, string(m.focused))
-    #push_line!(m.log, string(m.filelist.focused) * " " * string(m.hitdropdown.focused))
 
     @match (evt.key, evt.char, m.focused) begin
         (:escape, _, _) || (:char, 'q', _)    => (m.quit = true)
@@ -262,7 +261,6 @@ function update!(m::DatInspectorModel, evt::KeyEvent)
         (:enter, _, 1)                        => activate!(m)
         (:enter, _, 2)                        => loadhit!(m)
         (:backspace, _, _) || (:delete, _, _) => (m.cwd!="/" && chdir!(m, 1))
-        #_ => handle_key!(m.focusring, evt)
         _ => handle_key!(focused(m), evt)
     end
 end
