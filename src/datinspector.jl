@@ -37,7 +37,7 @@ function emptyhits()
     hits
 end
 
-@kwdef mutable struct TUIApp <: Model
+@kwdef mutable struct DatInspectorModel <: Model
     quit::Bool = false
     tick::Int = 0
     showlog::Bool = false
@@ -73,7 +73,7 @@ end
     focused::Int = 1 # 1 = file list, 2 = drop down
 end
 
-should_quit(m::DatInspectModel) = m.quit
+should_quit(m::DatInspectorModel) = m.quit
 
 #---
 # Utility/helper functions
@@ -107,7 +107,7 @@ function lsdir(d)
     ]
 end
 
-function update_filelist!(m::DatInspectModel, dir::AbstractString, tick=0)
+function update_filelist!(m::DatInspectorModel, dir::AbstractString, tick=0)
     m.filelist.items = lsdir(dir)
     m.filelist.selected = 1
     m.filelist.tick = tick
@@ -168,7 +168,7 @@ function make_hitstable!(m)
     ]; selected=1)
 end
 
-function chdir!(m::DatInspectModel, idx = m.filelist.selected)
+function chdir!(m::DatInspectorModel, idx = m.filelist.selected)
     entry = m.filelist.items[idx].content
     olddir = basename(m.cwd)
     newdir = normpath(m.cwd, entry)
@@ -188,7 +188,7 @@ function chdir!(m::DatInspectModel, idx = m.filelist.selected)
     end
 end
 
-function activate!(m::DatInspectModel)
+function activate!(m::DatInspectorModel)
     idx = m.filelist.selected
     entry = m.filelist.items[idx].content
     path = normpath(m.cwd, entry)
@@ -249,7 +249,7 @@ function loaddat(datname)
     end
 end
 
-function update!(m::DatInspectModel, evt::KeyEvent)
+function update!(m::DatInspectorModel, evt::KeyEvent)
     #push_line!(m.log, string(evt))
     #push_line!(m.log, string(m.focused))
     #push_line!(m.log, string(m.filelist.focused) * " " * string(m.hitdropdown.focused))
@@ -267,7 +267,7 @@ function update!(m::DatInspectModel, evt::KeyEvent)
     end
 end
 
-function loadhit!(m::DatInspectModel)
+function loadhit!(m::DatInspectorModel)
     # If neither file nor header there's nothing to load
     m.fbh5 === nothing && return
     m.fbh === nothing && return
@@ -338,12 +338,12 @@ function loaddata!(buf, io::IOStream, fbh::Filterbank.Header, chans, times=:; po
     copyto!(buf, @view fbd[chans, pols, times])
 end
 
-function view(m::DatInspectModel, f::Frame)
+function view(m::DatInspectorModel, f::Frame)
     m.tick += 1
     buf = f.buffer
 
     # Render border block
-    inner = render(Block(title="DatInspect"), f.area, buf)
+    inner = render(Block(title="DatInspector"), f.area, buf)
 
     # Determine how many lines m.cwd takes
     cwd_para = Paragraph(m.cwd)
@@ -452,7 +452,7 @@ end
 #---
 
 function (@main)(args)
-    model = DatInspectModel(; cwd=get(args, 1, pwd()))
+    model = DatInspectorModel(; cwd=get(args, 1, pwd()))
     app(model)
 end
 
