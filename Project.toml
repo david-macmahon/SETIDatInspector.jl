@@ -7,6 +7,7 @@ authors = ["David MacMahon <davidm@astro.berkeley.edu>"]
 AstroAngles = "5c4adb95-c1fc-4c53-b4ea-2a94080c53d2"
 Blio = "87855aa7-8b24-49b4-b316-97c011f78d17"
 CairoMakie = "13f3f980-e62b-5c42-98c6-ff1f3baf88f0"
+Dates = "ade2ca70-3891-5945-98fb-dc099432e06a"
 DelimitedFiles = "8bb1440f-4735-579b-a4ab-409b98df4dab"
 DimensionalData = "0703355e-b756-11e9-17c0-8b28908087d0"
 H5Zbitshuffle = "51b4e782-877f-4ccf-958a-27bf628210da"
@@ -15,6 +16,22 @@ Match = "7eb4fadd-790c-5f42-8a69-bfa0b872bfbf"
 Printf = "de0858da-6303-5e67-8744-51eddeeeb8d7"
 StructArrays = "09ab397b-f2b6-538f-b94a-2f83cf4a842a"
 Tachikoma = "468859d6-42d8-48b7-8ad9-1d312e0e3b0a"
+
+[sources]
+Blio = {rev = "v0.6.16", url = "https://github.com/david-macmahon/Blio.jl"}
+
+[compat]
+AstroAngles = "0.2.0"
+Blio = "0.6.16"
+CairoMakie = "0.15.9"
+Dates = "1.11.0"
+DelimitedFiles = "1.9.1"
+H5Zbitshuffle = "0.1.3"
+HDF5 = "0.17.2"
+Match = "2.4.1"
+Printf = "1.11.0"
+StructArrays = "0.7.3"
+Tachikoma = "=2.0.0"
 
 [apps.datinspector]
 submodule = "DatInspector"

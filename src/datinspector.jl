@@ -80,7 +80,10 @@ should_quit(m::DatInspectorModel) = m.quit
 
 mjd2datetime(mjd) = julian2datetime(mjd + 2_400_000.5)
 
-colorrgb(rgb24) = ColorRGB(((rgb24.color .>> (16, 8, 0)) .% UInt8)...)
+function colorrgba(rgb24::RGB24)
+    a, r, g, b = (rgb24.color .>> (24, 16, 8, 0)) .% UInt8
+    ColorRGBA(r, g, b, a)
+end
 
 focused(m) = (m.filelist, m.hitstable)[m.focused]
 focus_next!(m) = m.focused = m.focused >= 2 ? 1 : m.focused + 1
@@ -427,7 +430,7 @@ function view(m::DatInspectorModel, f::Frame)
 
             # Create PixelImage and copy surface data to it
             m.img = PixelImage(inner.width, inner.height)
-            map!(colorrgb, m.img.pixels, PermutedDimsArray(m.surf.data, (2,1)))
+            map!(colorrgba, m.img.pixels, PermutedDimsArray(m.surf.data, (2,1)))
         end
 
         render(m.img, inner, f; tick=m.tick)
