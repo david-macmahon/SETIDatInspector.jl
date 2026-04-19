@@ -117,49 +117,6 @@ function update_filelist!(m::DatInspectorModel, dir::AbstractString, tick=0)
     m.filelist
 end
 
-#=
-function make_list(d::AbstractString, tick=0)
-    list_items = lsdir(d)
-
-    SelectableList(list_items;
-        selected=1,
-        block=Block(title="Contents",
-            #border_style=tstyle(:border),
-            #title_style=tstyle(:title)
-        ),
-        #highlight_style=tstyle(:accent, bold=true),
-        tick=tick,
-    )
-end
-=#
-
-function make_hittable(m)
-    if isempty(m.hits)
-        return DataTable(DataColumn[])
-    end
-
-    # Get index of selected hit
-    hitidx = m.hitdropdown.selected
-    DataTable([
-        DataColumn("Field", string.([keys(components(m.hits))...])),
-        DataColumn("Value", string.([values(m.hits[hitidx])...]))
-    ])
-end
-
-function update_hitstable!(m)
-    hitstable = m.hitstable
-    hitstable.columns = [
-        DataColumn("Idx", m.hits.idx),
-        DataColumn("Freq (MHz)", m.hits.freq_start),
-        DataColumn("DR (Hz/s)", m.hits.Drift_Rate),
-        DataColumn("SNR", m.hits.Drift_Rate),
-        DataColumn("Coarse", m.hits.Coarse_Channel_Number),
-        DataColumn("Fine", m.hits.Index)
-    ]
-    hitstable.selected = 1
-    hitstable
-end
-
 function make_hitstable!(m)
     m.hitstable = DataTable([
         DataColumn("Idx", m.hits.idx),
