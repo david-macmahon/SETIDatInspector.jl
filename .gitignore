@@ -1,3 +1,4 @@
 .vscode/
 LocalPreferences.toml
-Manifest-v1.12.toml
+Manifest.toml
+Manifest-v*.*.toml
