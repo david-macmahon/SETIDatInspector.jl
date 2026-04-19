@@ -2,10 +2,16 @@
 
 Julia apps for working with `.dat` files.
 
-- `datinspector` for inspecting `.dat` files produced by `turboSETI`, `seticore`,
-  and `bliss`.
-- `setgen2dat` for extracting `setigen` injected signal information to a `.dat`
-  file.
+- `datinspector` for inspecting `.dat` files produced by [turboSETI],
+  [seticore], and [bliss].
+- `setgen2dat` for extracting [setigen] injected signal information from an FBH5
+  (Filterbank HDF5) file to a `.dat` file.  Inclusion of injected signal
+  information is not yet a standard setigen feature and must be done separately.
+
+[turboSETI]: https://github.com/UCBerkeleySETI/turbo_seti
+[seticore]: https://github.com/lacker/seticore
+[bliss]: https://github.com/UCBerkeleySETI/bliss
+[setigen]: https://github.com/bbrzycki/setigen
 
 ## Installation
 
