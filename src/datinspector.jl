@@ -4,6 +4,7 @@ using Tachikoma, Match
 using DelimitedFiles, StructArrays
 using HDF5, H5Zbitshuffle, Blio, Dates
 using DimensionalData
+using SETIDatFiles
 using CairoMakie
 using CairoMakie.Cairo: CairoImageSurface, CairoSurfaceImage
 using CairoMakie.Colors
@@ -13,37 +14,13 @@ using Tachikoma: Fixed, Rect, bottom
 #---
 # Model
 
-# Add an idx field that is index of Hit within .dat file.  Top_Hit_Number is not
-# guaranteed to be the same.
-const DatNamedTuple = @NamedTuple begin
-    idx::Int
-    Top_Hit_Number::Int
-    Drift_Rate::Float64
-    SNR::Float64
-    Uncorrected_Frequency::Float64
-    Corrected_Frequency::Float64
-    Index::Int
-    freq_start::Float64
-    freq_end::Float64
-    SEFD::Float64
-    SEFD_freq::Float64
-    Coarse_Channel_Number::Int
-    Full_number_of_hits::Int
-end
-
-function emptyhits()
-    hits = StructArray([DatNamedTuple(zero.(fieldtypes(DatNamedTuple)))])
-    empty!(hits)
-    hits
-end
-
 @kwdef mutable struct DatInspectorModel <: Model
     quit::Bool = false
     tick::Int = 0
     showlog::Bool = false
 
     cwd::String = cwd()
-    hits::StructArray{DatNamedTuple} = emptyhits()
+    hits::StructArray{DatFileHit} = StructArray(DatFileHit[])
 
     datname::String = ""
     fbh5name::String = ""
@@ -119,7 +96,8 @@ end
 
 function make_hitstable!(m)
     m.hitstable = DataTable([
-        DataColumn("Idx", m.hits.idx),
+        # Must be `Vector` so use `collect`
+        DataColumn("Idx", collect(axes(m.hits, 1))),
         DataColumn("Freq (MHz)", m.hits.freq_start),
         DataColumn("DR (Hz/s)", m.hits.Drift_Rate),
         DataColumn("SNR", m.hits.SNR),
@@ -179,34 +157,9 @@ function activate!(m::DatInspectorModel)
 end
 
 function loaddat(datname)
-    open(datname) do io
-        readline(io) # separator
-        fnameline = readline(io)
-        readline(io) # separator
-        readline(io) # src
-        readline(io) # mjd/ra/dec
-        paramsline = readline(io) # params
-        dat = readdlm(io; comments=true)
+    hdr, hits = readdat(StructArray, datname; fix_freq_end=true)
+    (datname, hdr.fbh5name, hits)
 
-        fbh5name = last(split(fnameline; limit=4))
-        obslength = something(tryparse(Float64, last(split(paramsline))), 1.0)
-
-        nts = DatNamedTuple.(eachrow([axes(dat,1) dat]))
-        hits = StructArray(nts)
-        # Convert indices to 1-based
-        hits.Index .+= 1
-        hits.Coarse_Channel_Number .+= 1
-
-        # Seticore saves same frequency for freq_start and freq_end so if
-        # all hits have the same value for freq_start and freq_end, we
-        # recompute the freq_end values based on freq_start, Drift_Rate, and
-        # observation length.
-        if all(Iterators.map(==, hits.freq_start, hits.freq_end))
-            hits.freq_end .= hits.freq_start .+ hits.Drift_Rate/1e6 * obslength
-        end
-
-        (; datname, fbh5name, hits)
-    end
 end
 
 function update!(m::DatInspectorModel, evt::KeyEvent)

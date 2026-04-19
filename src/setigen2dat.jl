@@ -5,7 +5,7 @@
 
 module Setigen2Dat
 
-using Blio, HDF5, Printf
+using Blio, HDF5, Printf, SETIDatFiles
 
 function setigen2dat(fbh5name, datname)
     h5open(fbh5name) do h5
@@ -14,15 +14,10 @@ function setigen2dat(fbh5name, datname)
 
         # Get FBH5 metadata
         fbh = Filterbank.Header(h5)
-        src = fbh[:source_name]
-        mjd = fbh[:tstart]
-        ra = fbh[:src_raj]
-        dec = fbh[:src_dej]
+
         fch1 = fbh[:fch1] # MHz
         foff = fbh[:foff] # MHz
-        tsamp = fbh[:tsamp]
-        nsamps = fbh[:nsamps]
-        obs_length = tsamp * nsamps
+        obs_length = fbh[:tsamp] * fbh[:nsamps]
 
         # Load setigen metadata
         sg = h5["setigen"]
@@ -38,73 +33,32 @@ function setigen2dat(fbh5name, datname)
         nfpc = get(fbh, :nfpc, typemax(Int))
         schans = round.(Int, (freq_start .- fch1) ./ foff)
         cfchans = divrem.(schans, nfpc)
-        cchan = first.(cfchans)
-        fchan = last.(cfchans)
+        cchan0 = first.(cfchans)
+        fchan0 = last.(cfchans)
 
-        # Output dat file
-        open(datname, "w") do io
-            # Separator line
-            println(io, "# -------------------------- o --------------------------")
+        # Create DAT header
+        dathdr = DatFileHeader(
+            fbh5name, # fbh5name::String
+            fbh[:source_name],
+            fbh[:tstart],
+            fbh[:src_raj],
+            fbh[:src_dej],
+            fbh[:tsamp],
+            fbh[:foff], # MHz
+            maxdr,
+            fbh[:nsamps]
+        )
 
-            # FBH5 name line
-            print(io, "# File ID: ")
-            println(io, basename(fbh5name))
-            
-            # Separator line
-            println(io, "# -------------------------- o --------------------------")
-
-            # Source line
-            print(io, "# Source: ")
-            println(io, src)
-
-            # MJD/RA/Dec line
-            print(io, "# MJD: ", mjd, "\t")
-            print(io, "RA: ", ra, "\t")
-            println(io, "DEC: ", dec)
-
-            # DELTAF/DELTAT/MAX_DR/OBSLENGTH line
-            print(io, "# DELTAT: ", tsamp, "\t")
-            print(io, "DELTAF(Hz): ", foff*1e6, "\t")
-            print(io, "max_drift_rate: ", maxdr, "\t")
-            println(io, "obs_length: ", obs_length, "\t")
-
-            # Header lines
-            println(io, "# --------------------------")
-            print(io, "# Top_Hit_#\tDrift_Rate\tSNR\tUncorrected_Frequency\t")
-            print(io, "Corrected_Frequency\tIndex\tfreq_start\tfreq_end\t")
-            println(io, "SEFD\tSEFD_freq\tCoarse_Channel_Number\tFull_number_of_hits")
-            println(io, "# --------------------------")
-            # Data table
-            foreach(axes(driftrate,1), driftrate, snr, freq_mid, fchan,
-                freq_start, freq_end, cchan, sigwidth
-            ) do i, dr, z, f, cf, fs, fe, cc, sw
-                # Top_Hit_#
-                @printf io "%06d\t" i
-                # Drift_Rate
-                @printf io "%.6f\t" dr
-                # SNR
-                @printf io "%.6f\t" z
-                # Uncorrected_Frequency\t")
-                @printf io "%.6f\t" f
-                # Corrected_Frequency
-                @printf io "%.6f\t" f
-                # Index (fine chan withing coarse chan)
-                @printf io "%d\t" cf
-                # freq_start
-                @printf io "%.6f\t" fs
-                # freq_end
-                @printf io "%.6f\t" fe
-                # SEFD
-                print(io, "0.0\t")
-                # SEFD_freq
-                print(io, "0.000000\t")
-                # Coarse_Channel_Number
-                @printf io "%d\t" cc
-                # Full_number_of_hits
-                @printf io "%d" sw
-                println(io)
-            end
+        # Create hits
+        dathits = map(axes(driftrate,1), driftrate, snr, freq_mid, fchan0,
+            freq_start, freq_end, cchan0, sigwidth
+        ) do i, dr, z, f, cf, fs, fe, cc, sw
+            # Index and Coarse_Channel_Number are 1-based in DatFileHit
+            DatFileHit(i, dr, z, f, f, cf+1, fs, fe, 0.0, 0.0, cc+1, sw)
         end
+
+        # Create DAT file
+        writedat(datname, dathdr, dathits)
     end
 end
 
