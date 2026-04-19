@@ -33,6 +33,7 @@ table in the lower right.  Pressing `<TAB>` will switch focus between the file
 system pane on the left and the hit pane in the lower right.  When the hit pane
 has focus, the arrow keys can be used to select a hit.  Pressing `<enter>` will
 load the spectrogram of the hit and display a heatmap of it in the upper left.
+The 'z' key may be used to toggle between linear and log scaling of the Z axis.
 
 For this to work, the following requirements must be met:
 

@@ -48,6 +48,7 @@ using Tachikoma: Fixed, Rect, bottom
     log::ScrollPane = ScrollPane(String[]; following=true, block=Block(title="Log"))
 
     focused::Int = 1 # 1 = file list, 2 = drop down
+    transform::Union{typeof(identity),typeof(log10)} = identity
 end
 
 should_quit(m::DatInspectorModel) = m.quit
@@ -159,7 +160,14 @@ end
 function loaddat(datname)
     hdr, hits = readdat(StructArray, datname; fix_freq_end=true)
     (datname, hdr.fbh5name, hits)
+end
 
+function toggle_transform!(m::DatInspectorModel)
+    m.transform = (m.transform == identity) ? log10 : identity
+
+    # Nuke surface to force redraw
+    m.surf = CairoImageSurface(RGB24[;;])
+    nothing
 end
 
 function update!(m::DatInspectorModel, evt::KeyEvent)
@@ -169,6 +177,7 @@ function update!(m::DatInspectorModel, evt::KeyEvent)
     @match (evt.key, evt.char, m.focused) begin
         (:escape, _, _) || (:char, 'q', _)    => (m.quit = true)
         (:char, 'l', _) || (:char, 'L', _)    => (m.showlog = !m.showlog)
+        (:char, 'z', _) || (:char, 'Z', _)    => (toggle_transform!(m); loadhit!(m))
         (:tab, _, _)                          => focus_next!(m)
         (:backtab, _, _)                      => focus_prev!(m)
         (:enter, _, 1)                        => activate!(m)
@@ -231,6 +240,7 @@ function loadhit!(m::DatInspectorModel)
     # TODO memoize spectrogram arrays
     buf = Matrix{Float32}(undef, length(lochan:hichan), nsamps)
     loaddata!(buf, m.fbh5, fbh, lochan:hichan)
+    m.transform != identity && (buf .= m.transform.(buf))
     m.spectrogram = DimArray(buf, (Dim{:FreqOffset}(paddedfreqs), Dim{:Time}(times)))
 
     # Nuke surface to force redraw
@@ -311,11 +321,16 @@ function view(m::DatInspectorModel, f::Frame)
             src = m.fbh[:source_name]
             tstart = mjd2datetime(m.fbh[:tstart])
 
-            # Make figure and axis
+            # Make figure
             m.fig = Figure(; size=sz)
+
+            # Make axis
+            title = "$src \u2502 $tstart \u2502 Hit $hitidx"
+            subtitle = "DR $dr \u2502 SNR $snr \u2502 Freq $fstart \u2502 Z "
+            subtitle *= m.transform == identity ? "linear" : "log10"
             ax = Axis(m.fig[1,1]; yreversed=true,
-                title="$src \u2502 $tstart \u2502 Hit $hitidx", titlefont=:regular,
-                subtitle="DR $dr \u2502 SNR $snr \u2502 Freq $fstart",
+                title, titlefont=:regular,
+                subtitle,
                 xlabel = "Frequency Offset (Hz)",
                 ylabel = "Time (s)"
             )
