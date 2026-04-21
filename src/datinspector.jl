@@ -170,6 +170,60 @@ function toggle_transform!(m::DatInspectorModel)
     nothing
 end
 
+function make_fig!(m::DatInspectorModel, area)
+    # Determine pixel size of area
+    sz = Tachikoma._pixelimage_pixel_dims(area.width, area.height)
+    # If size hasn't changed, do nothing
+    sz == size(m.surf.data) && return
+
+    # TODO memoize all size related objects stored in model here
+
+    # Collect hit metadata
+    hitidx = m.loadedhitidx
+    dr = m.hits.Drift_Rate[hitidx]
+    snr =  m.hits.SNR[hitidx]
+    fstart = m.hits.freq_start[hitidx]
+    src = m.fbh[:source_name]
+    tstart = mjd2datetime(m.fbh[:tstart])
+
+    # Make figure
+    m.fig = Figure(; size=sz)
+
+    # Make axis
+    title = "$src \u2502 $tstart \u2502 Hit $hitidx"
+    subtitle = "DR $dr \u2502 SNR $snr \u2502 Freq $fstart \u2502 Z "
+    subtitle *= m.transform == identity ? "linear" : "log10"
+    ax = Axis(m.fig[1,1]; yreversed=true,
+        title, titlefont=:regular,
+        subtitle,
+        xlabel = "Frequency Offset (Hz)",
+        ylabel = "Time (s)"
+    )
+
+    # Plot data
+    heatmap!(ax, m.spectrogram)
+
+    # Plot freq_start to freq_end line
+    if m.loadedhitidx in axes(m.hits, 1)
+        sfreq = m.hits.freq_start[m.loadedhitidx]
+        efreq = m.hits.freq_end[m.loadedhitidx]
+        stime = 0.0
+        etime = m.fbh[:tsamp] * (m.fbh[:nsamps]-0) # should be -1, but for bug-compatability
+        push_line!(m.log, "$sfreq -> $efreq")
+        lines!(ax, [0.0, (efreq-sfreq)*1e6], [stime, etime]; color=:red)
+    end
+
+    # Create surface/screen and draw plot onto screen
+    m.surf = CairoImageSurface(Matrix{RGB24}(undef, sz))
+    conf = Makie.merge_screen_config(CairoMakie.ScreenConfig, Dict(:px_per_unit => 1))
+    m.screen = CairoMakie.Screen(m.fig.scene, conf, m.surf)
+    CairoMakie.cairo_draw(m.screen, m.fig.scene)
+
+    # Create PixelImage and copy surface data to it
+    m.img = PixelImage(area.width, area.height)
+    map!(colorrgba, m.img.pixels, PermutedDimsArray(m.surf.data, (2,1)))
+end
+
 function update!(m::DatInspectorModel, evt::KeyEvent)
     #push_line!(m.log, string(evt))
     #push_line!(m.log, string(m.focused))
@@ -309,56 +363,8 @@ function view(m::DatInspectorModel, f::Frame)
     inner = render(Block(title="Hit spectrogram"), plotpane, buf)
 
     if inner.width >= 2 && inner.height >= 2 && length(m.spectrogram) > 0
-        # Determine pixel size of inner area
-        sz = Tachikoma._pixelimage_pixel_dims(inner.width, inner.height)
-        if sz != size(m.surf.data)
-            # TODO memoize all size related objects stored in model here
-
-            # Collect hit metadata
-            hitidx = m.loadedhitidx
-            dr = m.hits.Drift_Rate[hitidx]
-            snr =  m.hits.SNR[hitidx]
-            fstart = m.hits.freq_start[hitidx]
-            src = m.fbh[:source_name]
-            tstart = mjd2datetime(m.fbh[:tstart])
-
-            # Make figure
-            m.fig = Figure(; size=sz)
-
-            # Make axis
-            title = "$src \u2502 $tstart \u2502 Hit $hitidx"
-            subtitle = "DR $dr \u2502 SNR $snr \u2502 Freq $fstart \u2502 Z "
-            subtitle *= m.transform == identity ? "linear" : "log10"
-            ax = Axis(m.fig[1,1]; yreversed=true,
-                title, titlefont=:regular,
-                subtitle,
-                xlabel = "Frequency Offset (Hz)",
-                ylabel = "Time (s)"
-            )
-
-            # Plot data
-            heatmap!(ax, m.spectrogram)
-
-            # Plot freq_start to freq_end line
-            if m.loadedhitidx in axes(m.hits, 1)
-                sfreq = m.hits.freq_start[m.loadedhitidx]
-                efreq = m.hits.freq_end[m.loadedhitidx]
-                stime = 0.0
-                etime = m.fbh[:tsamp] * (m.fbh[:nsamps]-0)
-                lines!(ax, [0.0, (efreq-sfreq)*1e6], [stime, etime]; color=:red)
-            end
-
-            # Create surface/screen and draw plot onto screen
-            m.surf = CairoImageSurface(Matrix{RGB24}(undef, sz))
-            conf = Makie.merge_screen_config(CairoMakie.ScreenConfig, Dict(:px_per_unit => 1))
-            m.screen = CairoMakie.Screen(m.fig.scene, conf, m.surf)
-            CairoMakie.cairo_draw(m.screen, m.fig.scene)
-
-            # Create PixelImage and copy surface data to it
-            m.img = PixelImage(inner.width, inner.height)
-            map!(colorrgba, m.img.pixels, PermutedDimsArray(m.surf.data, (2,1)))
-        end
-
+        # Re-make the figure (make_fig! is no-op if size has not changed)
+        make_fig!(m, inner)
         render(m.img, inner, f; tick=m.tick)
     end
 
