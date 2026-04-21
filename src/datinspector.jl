@@ -188,9 +188,10 @@ function update!(m::DatInspectorModel, evt::KeyEvent)
 end
 
 function loadhit!(m::DatInspectorModel)
-    # If neither file nor header there's nothing to load
+    # If neither file nor header not hits there's nothing to load
     m.fbh5 === nothing && return
     m.fbh === nothing && return
+    isempty(m.hits) && return
 
     hitidx = m.hitstable.columns[1].values[m.hitstable.selected]
 
