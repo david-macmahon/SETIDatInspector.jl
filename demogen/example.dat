@@ -1,0 +1,11 @@
+# -------------------------- o --------------------------
+# File ID: example.h5
+# -------------------------- o --------------------------
+# Source: EXAMPLE-1
+# MJD: 59046.9	RA: 17h12m40.320s	DEC: 12:24:13.680
+# DELTAT: 1.0	DELTAF(Hz): 1.0	max_drift_rate: 1.0	obs_length: 10.0
+# --------------------------
+# Top_Hit_#	Drift_Rate	SNR	Uncorrected_Frequency	Corrected_Frequency	Index	freq_start	freq_end	SEFD	SEFD_freq	Coarse_Channel_Number	Full_number_of_hits
+# --------------------------
+000001	1.000000	15.000000	1000.000045	1000.000045	40	1000.000040	1000.000049	0.0	0.000000	0	1
+000002	-1.000000	15.000000	1000.000084	1000.000084	89	1000.000089	1000.000080	0.0	0.000000	0	1
