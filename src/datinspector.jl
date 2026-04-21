@@ -250,7 +250,7 @@ function loadhit!(m::DatInspectorModel)
 
     hitidx = m.hitstable.columns[1].values[m.hitstable.selected]
 
-    # Convenience variables for hits, FB header, and FB header fields
+    # Convenience variables for hits and FB header (and some FB header fields)
     hits = m.hits
     fbh = m.fbh
     foff = fbh[:foff]
@@ -260,20 +260,12 @@ function loadhit!(m::DatInspectorModel)
     freqs = Filterbank.chanfreqs(fbh)
     times = range(0.0, step=tsamp, length=nsamps)
 
-    # Get mid channel of hit from frequency information.
-    #
-    # bliss puts the "middle" frequency in Uncorrected_Frequency, but seticore
-    # puts the same frequency (freq_start) in all frequency fields so we have
-    # compute our own middle frequency from freq_start and freq_end.  For
-    # seticore .dat files, we have re-computed freq_end when loading the file.
-    midfreq = (hits.freq_start[hitidx] + hits.freq_end[hitidx]) / 2 # "middle" frequency
-
-    # midfreq from dat file is rounded to nearest Hz so search for first fine
-    # channel within half a fine channel of midfreq.
-    midchan = findfirst(isapprox(midfreq; atol=abs(foff/2)), freqs)
-    # If midchan not found, give up
-    if midchan === nothing
-        push_line!(m.log, "midchan for freq $midfreq not found")
+    # Get channel of freq_start for selected hit
+    sfreq = hits.freq_start[hitidx]
+    schan = findfirst(isapprox(sfreq; atol=abs(foff/2)), freqs)
+    # If schan not found, give up
+    if schan === nothing
+        push_line!(m.log, "channel for freq $sfreq not found")
         return
     end
 
@@ -283,13 +275,16 @@ function loadhit!(m::DatInspectorModel)
     # ndriftchans is absolute value of drift channels (always positive)
     # bliss uses nsamps rather than nsamps-1
     ndriftchans = abs(driftrate_normalized * (nsamps#=-1=#))
-    # Use 10% of ndriftchans for npadding, but at least 50 channels
-    npadding = max(50, 0.1*ndriftchans)
-    paddedchans = round(Int, ndriftchans + npadding)
+    # Use 5% of ndriftchans for one-sided npadding, but at least 25 channels
+    npadding = max(25, 0.05*ndriftchans)
+    # paddedchans is tweo-sided
+    paddedchans = round(Int, 2*(ndriftchans + npadding))
     paddedchans = max(paddedchans, hits.Full_number_of_hits[hitidx]+50)
-    lochan = midchan - paddedchans÷2
-    hichan = midchan + paddedchans÷2
-    paddedfreqs = (freqs[lochan:hichan] .- hits.freq_start[hitidx]) .* 1e6
+    # Make sure padded chans is FFT-friendly
+    paddedchans = nextprod((2,3,5), paddedchans)
+    lochan = schan - paddedchans÷2
+    hichan = lochan + paddedchans - 1
+    paddedfreqs = (freqs[lochan:hichan] .- sfreq) .* 1e6
     #push_line!(m.log, "lochan:hichan = $(lochan:hichan)")
     #push_line!(m.log, "paddedfreqs = $paddedfreqs")
 
