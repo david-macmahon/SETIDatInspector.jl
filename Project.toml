@@ -20,7 +20,7 @@ Tachikoma = "468859d6-42d8-48b7-8ad9-1d312e0e3b0a"
 
 [sources]
 Blio = {rev = "v0.6.16", url = "https://github.com/david-macmahon/Blio.jl"}
-SETIDatFiles = {rev = "v0.0.1", url = "https://github.com/david-macmahon/SETIDatFiles.jl"}
+SETIDatFiles = {rev = "v0.1.0", url = "https://github.com/david-macmahon/SETIDatFiles.jl"}
 
 [compat]
 AstroAngles = "0.2.0"
@@ -32,7 +32,7 @@ H5Zbitshuffle = "0.1.3"
 HDF5 = "0.17.2"
 Match = "2.4.1"
 Printf = "1.11.0"
-SETIDatFiles = "0.0.2"
+SETIDatFiles = "0.1.0"
 StructArrays = "0.7.3"
 Tachikoma = "=2.0.0"
 
