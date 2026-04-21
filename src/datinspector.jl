@@ -9,6 +9,7 @@ using CairoMakie
 using CairoMakie.Cairo: CairoImageSurface, CairoSurfaceImage
 using CairoMakie.Colors
 using Tachikoma: Fixed, Rect, bottom
+using PrecompileTools
 @tachikoma_app
 
 #---
@@ -387,6 +388,19 @@ end
 function (@main)(args)
     model = DatInspectorModel(; cwd=get(args, 1, pwd()))
     app(model)
+end
+
+@compile_workload begin
+    m = DatInspectorModel(; cwd=@__DIR__)
+    update!(m, key(' '))
+    update_filelist!(m, m.cwd, m.tick)
+    chdir!(m) # ../
+    m.filelist.selected = findfirst(i->i.content=="demogen/", m.filelist.items)
+    activate!(m)
+    m.filelist.selected = findfirst(i->i.content=="example.dat", m.filelist.items)
+    activate!(m)
+    make_fig!(m, Rect(1, 1, 80, 35))
+    # TODO [but how?] render(...)
 end
 
 end # module DatInspector
