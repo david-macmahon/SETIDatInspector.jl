@@ -4,6 +4,8 @@ using Tachikoma, Match
 using DelimitedFiles, StructArrays
 using HDF5, H5Zbitshuffle, Blio, Dates
 using DimensionalData
+using FrequencyDriftRateTransforms
+using Memoize
 using SETIDatFiles
 using CairoMakie
 using CairoMakie.Cairo: CairoImageSurface, CairoSurfaceImage
@@ -13,7 +15,12 @@ using PrecompileTools
 @tachikoma_app
 
 #---
+# Include helper files
+include("dedrift.jl")
+#---
 # Model
+
+@enum PlotType spectrogram_plot integrated_power_plot
 
 @kwdef mutable struct DatInspectorModel <: Model
     quit::Bool = false
@@ -28,13 +35,15 @@ using PrecompileTools
     fbh5::Union{Nothing,HDF5.File,IO} = nothing
     fbh::Union{Nothing,Filterbank.Header} = nothing
 
-    # Spectrogram around hit
+    # Spectrogram and de-drifted spectrogram around hit
     loadedhitidx = 0 # 0 means no spectrogram
     spectrogram::AbstractMatrix{Float32} = Float32[;;]
+    spectrogram_dd::AbstractMatrix{Float32} = Float32[;;]
 
     # Plotting related things
 
     # CairoMakie objects
+    plottype::PlotType = spectrogram_plot
     fig::Figure = Figure(sz=(0,0))
     surf::CairoSurfaceImage{RGB24} = CairoImageSurface(RGB24[;;])
     screen::CairoMakie.Screen = CairoMakie.Screen()
@@ -164,7 +173,40 @@ function loaddat(datname)
 end
 
 function toggle_transform!(m::DatInspectorModel)
-    m.transform = (m.transform == identity) ? log10 : identity
+    # Disable transform toggle when plottype is integrated_power_plot
+    m.plottype == integrated_power_plot && return
+
+    # Toggling too many times could make the data wacky
+    if m.transform == log10
+        m.transform = identity
+        # Un-log10 the data
+        m.spectrogram .= 10 .^ (m.spectrogram)
+        m.spectrogram_dd .= 10 .^ (m.spectrogram_dd)
+    else # m.transform == identity
+        m.transform = log10
+        # Log10 the data
+        m.spectrogram .= log10.(m.spectrogram)
+        m.spectrogram_dd .= log10.(m.spectrogram_dd)
+    end
+
+    # Nuke surface to force redraw
+    m.surf = CairoImageSurface(RGB24[;;])
+    nothing
+end
+
+function toggle_plottype!(m::DatInspectorModel)
+    if m.plottype == spectrogram_plot
+        m.plottype = integrated_power_plot
+        # Switch to linear/identity transform if needed
+        if m.transform == log10
+            m.transform = identity
+            # Un-log10 the data
+            m.spectrogram .= 10 .^ (m.spectrogram)
+            m.spectrogram_dd .= 10 .^ (m.spectrogram_dd)
+        end
+    else # m.plottype == integrated_power_plot
+        m.plottype = spectrogram_plot
+    end
 
     # Nuke surface to force redraw
     m.surf = CairoImageSurface(RGB24[;;])
@@ -190,34 +232,60 @@ function make_fig!(m::DatInspectorModel, area)
     # Make figure
     m.fig = Figure(; size=sz)
 
-    # Make axis
     title = "$src \u2502 $tstart \u2502 Hit $hitidx"
-    subtitle = "DR $dr \u2502 SNR $snr \u2502 Freq $fstart \u2502 Z "
-    subtitle *= m.transform == identity ? "linear" : "log10"
-    ax = Axis(m.fig[1,1]; yreversed=true,
-        title, titlefont=:regular,
-        subtitle,
-        xlabel = "Frequency Offset (Hz)",
-        ylabel = "Time (s)"
-    )
+    subtitle = "DR $dr \u2502 SNR $snr \u2502 Freq $fstart"
 
-    # Plot data
-    heatmap!(ax, m.spectrogram)
+    if m.plottype == spectrogram_plot
+        # Make axis
+        subtitle *= " \u2502 Z " * (m.transform == identity ? "linear" : "log10")
+        axin = Axis(m.fig[1,1]; yreversed=true,
+            title, titlefont=:regular,
+            subtitle,
+            ylabel = "Time (s)"
+        )
 
-    # Plot freq_start to freq_end line
-    if m.loadedhitidx in axes(m.hits, 1)
-        sfreq = m.hits.freq_start[m.loadedhitidx]
-        efreq = m.hits.freq_end[m.loadedhitidx]
-        stime = 0.0
-        etime = m.fbh[:tsamp] * (m.fbh[:nsamps]-0) # should be -1, but for bug-compatability
-        push_line!(m.log, "$sfreq -> $efreq")
-        lines!(ax, [0.0, (efreq-sfreq)*1e6], [stime, etime]; color=:red)
+        axdd = Axis(m.fig[2,1]; yreversed=true,
+            xlabel = "Frequency Offset (Hz)",
+            ylabel = "Time (s)"
+        )
+
+        # Plot data
+        heatmap!(axin, m.spectrogram)
+        heatmap!(axdd, m.spectrogram_dd)
+
+        # Plot freq_start to freq_end lines
+        if m.loadedhitidx in axes(m.hits, 1)
+            sfreq = m.hits.freq_start[m.loadedhitidx]
+            efreq = m.hits.freq_end[m.loadedhitidx]
+            stime = 0.0
+            etime = m.fbh[:tsamp] * (m.fbh[:nsamps]-0) # should be -1, but for bug-compatability
+            #push_line!(m.log, "$sfreq -> $efreq")
+            lines!(axin, [0.0, (efreq-sfreq)*1e6], [stime, etime]; color=:red)
+            lines!(axdd, [0.0, 0.0], [stime, etime]; color=:red)
+        end
+    else # Time integrated spectra
+        # Make axis
+        axin = Axis(m.fig[1,1];
+            title, titlefont=:regular,
+            subtitle,
+            ylabel = "Integrated power (counts, linear)"
+        )
+
+        axdd = Axis(m.fig[2,1];
+            xlabel = "Frequency Offset (Hz)",
+            ylabel = "Integrated power (counts, linear)"
+        )
+
+        # Plot data
+        stairs!(axin, dropdims(sum(m.spectrogram; dims=2); dims=2); step=:center)
+        stairs!(axdd, dropdims(sum(m.spectrogram_dd; dims=2); dims=2); step=:center)
     end
 
     # Create surface/screen and draw plot onto screen
     m.surf = CairoImageSurface(Matrix{RGB24}(undef, sz))
     conf = Makie.merge_screen_config(CairoMakie.ScreenConfig, Dict(:px_per_unit => 1))
     m.screen = CairoMakie.Screen(m.fig.scene, conf, m.surf)
+    resize_to_layout!(m.fig)
     CairoMakie.cairo_draw(m.screen, m.fig.scene)
 
     # Create PixelImage and copy surface data to it
@@ -232,7 +300,8 @@ function update!(m::DatInspectorModel, evt::KeyEvent)
     @match (evt.key, evt.char, m.focused) begin
         (:escape, _, _) || (:char, 'q', _)    => (m.quit = true)
         (:char, 'l', _) || (:char, 'L', _)    => (m.showlog = !m.showlog)
-        (:char, 'z', _) || (:char, 'Z', _)    => (toggle_transform!(m); loadhit!(m))
+        (:char, 'z', _) || (:char, 'Z', _)    => toggle_transform!(m)
+        (:char, 's', _) || (:char, 'S', _)    => toggle_plottype!(m)
         (:tab, _, _)                          => focus_next!(m)
         (:backtab, _, _)                      => focus_prev!(m)
         (:enter, _, 1)                        => activate!(m)
@@ -277,10 +346,10 @@ function loadhit!(m::DatInspectorModel)
     ndriftchans = abs(driftrate_normalized * (nsamps#=-1=#))
     # Use 5% of ndriftchans for one-sided npadding, but at least 25 channels
     npadding = max(25, 0.05*ndriftchans)
-    # paddedchans is tweo-sided
+    # paddedchans is two-sided
     paddedchans = round(Int, 2*(ndriftchans + npadding))
     paddedchans = max(paddedchans, hits.Full_number_of_hits[hitidx]+50)
-    # Make sure padded chans is FFT-friendly
+    # Make sure paddedchans is FFT-friendly
     paddedchans = nextprod((2,3,5), paddedchans)
     lochan = schan - paddedchans÷2
     hichan = lochan + paddedchans - 1
@@ -288,11 +357,15 @@ function loadhit!(m::DatInspectorModel)
     #push_line!(m.log, "lochan:hichan = $(lochan:hichan)")
     #push_line!(m.log, "paddedfreqs = $paddedfreqs")
 
-    # TODO memoize spectrogram arrays
-    buf = Matrix{Float32}(undef, length(lochan:hichan), nsamps)
-    loaddata!(buf, m.fbh5, fbh, lochan:hichan)
-    m.transform != identity && (buf .= m.transform.(buf))
-    m.spectrogram = DimArray(buf, (Dim{:FreqOffset}(paddedfreqs), Dim{:Time}(times)))
+    inbuf, ddws, ddbuf = getdedriftworkspace(Float32, paddedchans, nsamps)
+    loaddata!(inbuf, m.fbh5, fbh, lochan:hichan)
+    dedrift!(ddbuf, ddws, inbuf, driftrate_normalized)
+    if m.transform != identity
+        inbuf .= m.transform.(inbuf)
+        ddbuf .= m.transform.(ddbuf)
+    end
+    m.spectrogram = DimArray(inbuf, (Dim{:FreqOffset}(paddedfreqs), Dim{:Time}(times)))
+    m.spectrogram_dd = DimArray(ddbuf, (Dim{:FreqOffset}(paddedfreqs), Dim{:Time}(times)))
 
     # Nuke surface to force redraw
     m.surf = CairoImageSurface(RGB24[;;])
@@ -394,7 +467,10 @@ end
     activate!(m)
     m.filelist.selected = findfirst(i->i.content=="example.dat", m.filelist.items)
     activate!(m)
-    make_fig!(m, Rect(1, 1, 80, 35))
+    make_fig!(m, Rect(1, 1, 80, 25))
+    toggle_transform!(m)
+    toggle_plottype!(m)
+    make_fig!(m, Rect(1, 1, 80, 25))
     # TODO [but how?] render(...)
 end
 
