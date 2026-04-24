@@ -69,6 +69,12 @@ should_quit(m::DatInspectorModel) = m.quit
 
 mjd2datetime(mjd) = julian2datetime(mjd + 2_400_000.5)
 
+function label(t::PlotType)
+    t == spectrogram_plot      ? "Spectrogram plots" :
+    t == integrated_power_plot ? "Integrated power plots" :
+    t == fdr_plot ? "Frequency Drift Rate (FDR) plot" : "Unknown plot"
+end
+
 function colorrgba(rgb24::RGB24)
     a, r, g, b = (rgb24.color .>> (24, 16, 8, 0)) .% UInt8
     ColorRGBA(r, g, b, a)
@@ -287,6 +293,7 @@ function make_fig!(m::DatInspectorModel, area)
         ax = Axis(m.fig[1,1];
             title, titlefont=:regular,
             subtitle,
+            xlabel = "Frequency Offset (Hz)",
             ylabel = "Drift Rate (Hz/s)"
         )
 
@@ -447,7 +454,7 @@ function view(m::DatInspectorModel, f::Frame)
     # Row 2, Column 2
 
     # Plot pane
-    inner = render(Block(title="Hit spectrogram"), plotpane, buf)
+    inner = render(Block(title=label(m.plottype)), plotpane, buf)
 
     if inner.width >= 2 && inner.height >= 2 && length(m.spectrogram) > 0
         # Re-make the figure (make_fig! is no-op if size has not changed)
@@ -462,11 +469,10 @@ function view(m::DatInspectorModel, f::Frame)
     ), hitpane, buf)
     isempty(m.hitstable.columns) || render(m.hitstable, inner, buf)
 
-    # Status bar pinned to the bottom edge of the terminal
-    render(StatusBar(
-        left=[Span(" tick=$(m.tick) m.filelist.sleceted=$(m.filelist.selected)")],
-        right=[Span("Esc to quit ")]
-    ), Rect(f.area.x+2, bottom(f.area), f.area.width-4, 1), buf)
+    # Esc to quit hint
+    s = " Esc to quit "
+    render(Paragraph(s),
+        Rect(f.area.x+2, bottom(f.area), f.area.width+2+length(s)-1, 1), buf)
 end
 
 #---
