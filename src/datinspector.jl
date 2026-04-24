@@ -20,7 +20,7 @@ include("dedrift.jl")
 #---
 # Model
 
-@enum PlotType spectrogram_plot integrated_power_plot
+@enum PlotType spectrogram_plot integrated_power_plot fdr_plot
 
 @kwdef mutable struct DatInspectorModel <: Model
     quit::Bool = false
@@ -39,6 +39,7 @@ include("dedrift.jl")
     loadedhitidx = 0 # 0 means no spectrogram
     spectrogram::AbstractMatrix{Float32} = Float32[;;]
     spectrogram_dd::AbstractMatrix{Float32} = Float32[;;]
+    fdr::AbstractMatrix{Float32} = Float32[;;]
 
     # Plotting related things
 
@@ -204,7 +205,9 @@ function toggle_plottype!(m::DatInspectorModel)
             m.spectrogram .= 10 .^ (m.spectrogram)
             m.spectrogram_dd .= 10 .^ (m.spectrogram_dd)
         end
-    else # m.plottype == integrated_power_plot
+    elseif m.plottype == integrated_power_plot
+        m.plottype = fdr_plot
+    else # m.plottype == fdr_plot
         m.plottype = spectrogram_plot
     end
 
@@ -263,7 +266,7 @@ function make_fig!(m::DatInspectorModel, area)
             lines!(axin, [0.0, (efreq-sfreq)*1e6], [stime, etime]; color=:red)
             lines!(axdd, [0.0, 0.0], [stime, etime]; color=:red)
         end
-    else # Time integrated spectra
+    elseif m.plottype == integrated_power_plot # Time integrated spectra
         # Make axis
         axin = Axis(m.fig[1,1];
             title, titlefont=:regular,
@@ -279,6 +282,20 @@ function make_fig!(m::DatInspectorModel, area)
         # Plot data
         stairs!(axin, dropdims(sum(m.spectrogram; dims=2); dims=2); step=:center)
         stairs!(axdd, dropdims(sum(m.spectrogram_dd; dims=2); dims=2); step=:center)
+    else # FDR (detection plane)
+        # Make axis
+        ax = Axis(m.fig[1,1];
+            title, titlefont=:regular,
+            subtitle,
+            ylabel = "Drift Rate (Hz/s)"
+        )
+
+        # Plot data
+        heatmap!(ax, m.fdr)
+
+        # Plot crosshair
+        vlines!([0.0]; color=:red)
+        hlines!([dr]; color=:red)
     end
 
     # Create surface/screen and draw plot onto screen
@@ -357,15 +374,16 @@ function loadhit!(m::DatInspectorModel)
     #push_line!(m.log, "lochan:hichan = $(lochan:hichan)")
     #push_line!(m.log, "paddedfreqs = $paddedfreqs")
 
-    inbuf, ddws, ddbuf = getdedriftworkspace(Float32, paddedchans, nsamps)
+    inbuf, ddbuf, fdrbuf, ddws = getdedriftworkspace(Float32, paddedchans, nsamps, 201) # Is 201 enough/too many?
     loaddata!(inbuf, m.fbh5, fbh, lochan:hichan)
-    dedrift!(ddbuf, ddws, inbuf, driftrate_normalized)
+    normalized_rates = dedrift!(ddbuf, fdrbuf, ddws, inbuf, driftrate, dfdt)
     if m.transform != identity
         inbuf .= m.transform.(inbuf)
         ddbuf .= m.transform.(ddbuf)
     end
     m.spectrogram = DimArray(inbuf, (Dim{:FreqOffset}(paddedfreqs), Dim{:Time}(times)))
     m.spectrogram_dd = DimArray(ddbuf, (Dim{:FreqOffset}(paddedfreqs), Dim{:Time}(times)))
+    m.fdr = DimArray(fdrbuf, (Dim{:FreqOffset}(paddedfreqs), Dim{:DriftRate}(normalized_rates.*dfdt.*1e6)))
 
     # Nuke surface to force redraw
     m.surf = CairoImageSurface(RGB24[;;])
@@ -467,11 +485,12 @@ end
     activate!(m)
     m.filelist.selected = findfirst(i->i.content=="example.dat", m.filelist.items)
     activate!(m)
-    make_fig!(m, Rect(1, 1, 80, 25))
+    make_fig!(m, Rect(1, 1, 80, 25)) # spectrogram_plot
     toggle_transform!(m)
     toggle_plottype!(m)
-    make_fig!(m, Rect(1, 1, 80, 25))
-    # TODO [but how?] render(...)
+    make_fig!(m, Rect(1, 1, 80, 25)) # integrated_power_plot
+    toggle_plottype!(m)
+    make_fig!(m, Rect(1, 1, 80, 25)) # fdr_plot
 end
 
 end # module DatInspector

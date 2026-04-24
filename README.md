@@ -42,8 +42,9 @@ load the spectrogram of the hit and display two heatmaps of the spectrogram and
 in the upper right: the original spectrogram and the spectrogram de-drifted
 according to the hit's drift rate.
 
-Pressing 's' will toggle between spectrogram heatmaps and integrated power
-plots (also with original and de-drifted versions).
+Pressing 's' will cycle between spectrogram heatmaps (normal and de-drifted),
+integrated power line plots (normal and de-drifted), and a frequency vs drift
+rate (FDR) detection plane heatmap.
 
 When displaying a spectrogram, the 'z' key may be used to toggle between linear
 and log scaling of the Z axis.
