@@ -49,6 +49,20 @@ rate (FDR) detection plane heatmap.
 When displaying a spectrogram, the 'z' key may be used to toggle between linear
 and log scaling of the Z axis.
 
+The integrated de-drifted power spectrum is converted to a Z score scale using
+the mean and standard deviation of the two outer quarters of the integrated
+de-drifted power spectrum.  The Z score is essentially a signal-to-noise ratio,
+but the values shown here often do not match the `SNR` values reported in the
+DAT file for various reasons.  For example, different tools have different ways
+of computing the noise floor and different tools account for high drift rate
+signals drifting across multiple channels in a single time step (aka "frequency
+smearing") in various ways.  This tool uses a very local noise floor calculation
+(as described above) and takes no special measures to account for frequency
+smearing.
+
+The FDR plot has a red cross-hair at the frequency and drift rate of the hit as
+reported in the DAT file.
+
 #### Requirements
 
 For this to work, the following requirements must be met:

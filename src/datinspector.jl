@@ -7,6 +7,7 @@ using DimensionalData
 using FrequencyDriftRateTransforms
 using Memoize
 using SETIDatFiles
+using Statistics
 using CairoMakie
 using CairoMakie.Cairo: CairoImageSurface, CairoSurfaceImage
 using CairoMakie.Colors
@@ -277,17 +278,35 @@ function make_fig!(m::DatInspectorModel, area)
         axin = Axis(m.fig[1,1];
             title, titlefont=:regular,
             subtitle,
+            xautolimitmargin = (0,0),
             ylabel = "Integrated power (counts, linear)"
         )
 
         axdd = Axis(m.fig[2,1];
+            xautolimitmargin = (0,0),
             xlabel = "Frequency Offset (Hz)",
-            ylabel = "Integrated power (counts, linear)"
+            ylabel = "Integrated power (Z score)"
         )
 
+        intpwr = dropdims(sum(m.spectrogram; dims=2); dims=2)
+        intpwr_dd = dropdims(sum(m.spectrogram_dd; dims=2); dims=2)
+
+        # Normalize intpwr_dd to Z score using stats of the outer 1/4 of
+        # channels on each end
+        q = length(intpwr_dd) ÷ 4
+        u = (mean(@view intpwr_dd[1:q, :]) + mean(@view intpwr_dd[end-q+1:end, :])) / 2
+        v = ( var(@view intpwr_dd[1:q, :]) +  var(@view intpwr_dd[end-q+1:end, :])) / 2
+        s = sqrt(v)
+        # Convert to Z score
+        intpwr_dd .= (intpwr_dd .- u) ./ s
+
         # Plot data
-        stairs!(axin, dropdims(sum(m.spectrogram; dims=2); dims=2); step=:center)
-        stairs!(axdd, dropdims(sum(m.spectrogram_dd; dims=2); dims=2); step=:center)
+        stairs!(axin, intpwr; step=:center)
+        stairs!(axdd, intpwr_dd; step=:center)
+
+        # Reset limits to match plots
+        reset_limits!(axin)
+        reset_limits!(axdd)
     else # FDR (detection plane)
         # Make axis
         ax = Axis(m.fig[1,1];
@@ -309,7 +328,6 @@ function make_fig!(m::DatInspectorModel, area)
     m.surf = CairoImageSurface(Matrix{RGB24}(undef, sz))
     conf = Makie.merge_screen_config(CairoMakie.ScreenConfig, Dict(:px_per_unit => 1))
     m.screen = CairoMakie.Screen(m.fig.scene, conf, m.surf)
-    resize_to_layout!(m.fig)
     CairoMakie.cairo_draw(m.screen, m.fig.scene)
 
     # Create PixelImage and copy surface data to it
