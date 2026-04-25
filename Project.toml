@@ -1,6 +1,6 @@
 name = "SETIDatInspector"
 uuid = "404fbde9-e476-4aa5-9fe2-262acfecb426"
-version = "0.1.0"
+version = "0.1.1"
 authors = ["David MacMahon <davidm@astro.berkeley.edu>"]
 
 [deps]

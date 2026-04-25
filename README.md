@@ -21,7 +21,7 @@ Julia apps were first supported in Julia 1.12, so ensure you are using Julia
 To install these apps, run:
 
 ```sh
-julia -e 'import Pkg; Pkg.Apps.add(url="https://github.com/david-macmahon/SETIDatInspector.jl", rev="v0.1.0")'
+julia -e 'import Pkg; Pkg.Apps.add(url="https://github.com/david-macmahon/SETIDatInspector.jl", rev="v0.1.1")'
 ```
 
 This will install the apps and their dependencies and create scripts in the
